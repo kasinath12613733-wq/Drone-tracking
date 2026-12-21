@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>drone3d: multi-camera drone tracking</title>
+<meta name="claude:search" content="A project website for drone3d, software that finds and tracks drones in 3D using several cameras and raises zone alerts. It shows an animated radar-style demo, explains the processing steps, and lists how to run the code.">
+<style>
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0);color-scheme:dark;--bg:#000;--panel:#160507;--ink:#fff;--mute:#d8c3c5;--line:#6b1a22;--acc:#ff6b73;--warn:#ffb347;--crit:#ff2e3f}
+*{box-sizing:border-box}
+html{background:#000}
+body{margin:0;min-height:100vh;background:linear-gradient(160deg,#000 0%,#3d0309 50%,#000 100%) fixed var(--bg);color:var(--ink);font:1rem/1.6 system-ui,sans-serif}
+main{max-width:62rem;margin:auto;padding:1.5rem 1rem 3rem}
+h1{font-size:clamp(2rem,6vw,3.4rem);line-height:1.1;margin:1rem 0 .5rem}
+h2{font-size:1.5rem;margin:3rem 0 .75rem}
+p{max-width:65ch;color:var(--mute)}
+nav{display:flex;gap:1.25rem;flex-wrap:wrap}
+a{color:var(--acc)}
+.demo{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:1rem}
+@media(max-width:40rem){.demo{grid-template-columns:minmax(0,1fr)}}
+canvas{width:100%;aspect-ratio:1;background:var(--panel);border:1px solid var(--line);border-radius:50%}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:.5rem;padding:1rem;overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td,th{text-align:left;padding:.4rem .5rem;border-bottom:1px solid var(--line);vertical-align:top}
+ul#log{list-style:none;padding:0;font-size:.9rem}
+button{font:inherit;padding:.4rem 1rem;border:1px solid var(--acc);border-radius:.3rem;background:var(--panel);color:var(--acc);cursor:pointer}
+li{margin:.3rem 0}
+pre{margin:0;white-space:pre}
+</style>
+</head>
+<body>
+<main>
+<nav><a href="#demo">Demo</a><a href="#how">How it works</a><a href="#code">Code</a><a href="#run">Run it</a></nav>
+<h1>Find drones in 3D using ordinary cameras</h1>
+<p>drone3d combines views from two or more cameras to work out where each drone is, follow it over time and raise an alert when it enters a restricted zone.</p>
+
+<h2 id="demo">Demo</h2>
+<p>An illustrative animation of the simulator’s three cameras and three drones, seen from above. It does not run the Python code or show live data.</p>
+<div class="demo">
+<canvas id="c" width="700" height="700" role="img" aria-label="Top-down view of drones, cameras and alert zones"></canvas>
+<div class="box">
+<button id="b">Pause</button>
+<table><thead><tr><th>Drone</th><th>Height</th><th>Zone</th></tr></thead><tbody id="t"></tbody></table>
+<ul id="log" aria-live="polite"></ul>
+</div>
+</div>
+
+<h2 id="how">How it works</h2>
+<ol>
+<li><b>Detect.</b> Each camera frame is searched for drones, using a trained YOLO model or motion detection.</li>
+<li><b>Cast rays.</b> Each detection becomes a line from the camera into 3D space, corrected for lens distortion.</li>
+<li><b>Triangulate.</b> Rays from different cameras that nearly cross give the drone’s position.</li>
+<li><b>Track.</b> A Kalman filter smooths the path and keeps an ID and velocity for each drone.</li>
+<li><b>Alert.</b> Zone entries can trigger console, log file, webhook, Telegram, email or sound alerts.</li>
+</ol>
+<p>Although it behaves like a radar display, the system uses cameras and no radio signals.</p>
+
+<h2 id="code">Code</h2>
+<div class="box"><table>
+<tr><th>File</th><th>What it does</th></tr>
+<tr><td>sources.py</td><td>Reads live streams and video files</td></tr>
+<tr><td>detector.py</td><td>YOLO and motion detectors</td></tr>
+<tr><td>camera.py, calibrate.py</td><td>Camera model and calibration</td></tr>
+<tr><td>geometry.py</td><td>Matches rays and triangulates</td></tr>
+<tr><td>tracker.py</td><td>Multi-drone Kalman tracking</td></tr>
+<tr><td>geo.py</td><td>Converts local metres to latitude and longitude</td></tr>
+<tr><td>alerts.py</td><td>Zones and notifications</td></tr>
+<tr><td>pipeline.py, live.py</td><td>Joins the steps and runs real cameras</td></tr>
+<tr><td>server.py</td><td>Web viewer and JSON data at /api/state</td></tr>
+<tr><td>simulate.py</td><td>Tests accuracy with virtual drones</td></tr>
+</table></div>
+
+<h2 id="run">Run it</h2>
+<p>Put the Python files in a folder named drone3d, then run the simulator from the folder above it.</p>
+<div class="box"><pre>pip install numpy opencv-python scipy pyyaml
+python -c "from drone3d.simulate import run_simulation; run_simulation()"</pre></div>
+<p>The YOLO detector also needs <code>pip install ultralytics</code> and a model trained on drones. Motion detection can be triggered by birds and leaves.</p>
+</main>
+<script>
+const c=document.getElementById('c'),g=c.getContext('2d'),S=700/300;
+const X=x=>350+x*S,Y=y=>350-y*S;
+const drones=[
+['Circler',t=>[45*Math.cos(t*10/45),45*Math.sin(t*10/45),45+6*Math.sin(.3*t)]],
+['Shuttle',t=>{const k=.5-.5*Math.cos(2*Math.PI*t/80);return[-55+110*k,25-40*k,52-12*k]}],
+['Hoverer',t=>[35+3*Math.sin(.4*t),45+3*Math.cos(.3*t),28+2*Math.sin(.5*t)]]];
+const last={};let t=0,prev=null,run=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+const b=document.getElementById('b');b.textContent=run?'Pause':'Play';
+b.onclick=()=>{run=!run;b.textContent=run?'Pause':'Play'};
+function draw(){
+const s=getComputedStyle(document.documentElement),v=n=>s.getPropertyValue(n);
+g.clearRect(0,0,700,700);g.lineWidth=2;g.font='18px system-ui';
+for(const[r,col]of[[110,'--warn'],[40,'--crit']]){g.strokeStyle=v(col);g.beginPath();g.arc(350,350,r*S,0,7);g.stroke()}
+const a=t*.9;g.strokeStyle=v('--acc');g.beginPath();g.moveTo(350,350);g.lineTo(350+340*Math.cos(a),350+340*Math.sin(a));g.stroke();
+g.fillStyle=v('--mute');
+for(const[n,x,y]of[['cam_sw',-80,-60],['cam_se',90,-50],['cam_n',10,110]]){g.fillRect(X(x)-6,Y(y)-6,12,12);g.fillText(n,X(x)-28,Y(y)+28)}
+let rows='';
+for(const[n,f]of drones){
+const[x,y,z]=f(t),d=Math.hypot(x,y),zone=d<=40?'No-fly core':d<=110?'Warning ring':'Clear';
+g.fillStyle=v(d<=40?'--crit':d<=110?'--warn':'--acc');
+for(let i=20;i>=0;i--){const p=f(Math.max(0,t-i*.3));g.globalAlpha=1-i/22;g.beginPath();g.arc(X(p[0]),Y(p[1]),i?3:8,0,7);g.fill()}
+g.fillText(n,X(x)+12,Y(y)-8);
+rows+=`<tr><td>${n}</td><td>${z.toFixed(0)} m</td><td>${zone}</td></tr>`;
+if(last[n]!==zone){last[n]=zone;const li=document.createElement('li');li.textContent=`${t.toFixed(0)} s: ${n} is in ${zone.toLowerCase()}`;const l=document.getElementById('log');l.prepend(li);if(l.children.length>5)l.lastChild.remove()}
+}
+document.getElementById('t').innerHTML=rows;
+}
+function frame(now){if(run&&prev!==null)t+=Math.min((now-prev)/1000,.1);prev=now;draw();requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
